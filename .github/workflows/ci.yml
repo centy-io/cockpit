@@ -85,3 +85,14 @@ jobs:
 
       - name: Build
         run: cargo build --release --all-features
+
+  linecheck:
+    name: Linecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check per-file line limits
+        uses: tupe12334/linecheck@v1.2.2
+        with:
+          version: 1.2.1

@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/tupe12334/linecheck/main/schema/linecheck.schema.json
+
+# Based on the linecheck --default preset (warn 200 / error 400).
+# The Rust error threshold starts at 900 because two files are already
+# above 400 lines (src/widget.rs at 900, src/manager.rs at 830). It stops
+# them from growing. Lower it to 400 once those files are split.
+rules:
+  - pattern: "**/*.rs"
+    warn: 200
+    warn_message: "Getting long — consider splitting into submodules"
+    error: 900
+    error_message: "Too large to review easily; split this file now"
+
+exclude:
+  - "target/**"
+  - "Cargo.lock"
+  - "**/*.md"
+  - "**/*.json"

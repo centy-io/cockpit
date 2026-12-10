@@ -32,6 +32,10 @@ tracing = "0.1"
 # Terminal backend
 crossterm = { version = "0.28", features = ["event-stream"] }
 
+# Key event -> xterm escape sequence encoding for PTY input
+terminput = "0.5"
+terminput-crossterm = { version = "0.4", default-features = false, features = ["crossterm_0_28"] }
+
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }
 

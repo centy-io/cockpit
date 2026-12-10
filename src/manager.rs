@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use tokio::sync::{mpsc, RwLock};
 use tokio::task::JoinHandle;
@@ -774,57 +774,58 @@ impl Default for PaneManager {
     }
 }
 
-/// Convert a key event to bytes to send to the PTY.
+/// Convert a key event to the xterm byte sequence the PTY expects.
+///
+/// Returns an empty vec for events with no xterm encoding (key release/repeat,
+/// media keys, ...), so they are not sent to the PTY.
 fn key_to_bytes(key: KeyEvent) -> Vec<u8> {
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    let Ok(key) = terminput_crossterm::to_terminput_key(key) else {
+        return Vec::new();
+    };
+    let mut buf = [0u8; 16];
+    terminput::Event::Key(key)
+        .encode(&mut buf, terminput::Encoding::Xterm)
+        .map_or_else(|_| Vec::new(), |n| buf[..n].to_vec())
+}
 
-    match key.code {
-        KeyCode::Char(c) => {
-            if ctrl {
-                // Control characters (Ctrl+A = 0x01, etc.)
-                let code = c.to_ascii_lowercase() as u8;
-                if code.is_ascii_lowercase() {
-                    vec![code - b'a' + 1]
-                } else {
-                    vec![]
-                }
-            } else if alt {
-                // Alt sends ESC prefix
-                vec![0x1b, c as u8]
-            } else {
-                c.to_string().into_bytes()
-            }
-        }
-        KeyCode::Enter => vec![b'\r'],
-        KeyCode::Tab => vec![b'\t'],
-        KeyCode::Backspace => vec![0x7f],
-        KeyCode::Esc => vec![0x1b],
-        KeyCode::Up => b"\x1b[A".to_vec(),
-        KeyCode::Down => b"\x1b[B".to_vec(),
-        KeyCode::Right => b"\x1b[C".to_vec(),
-        KeyCode::Left => b"\x1b[D".to_vec(),
-        KeyCode::Home => b"\x1b[H".to_vec(),
-        KeyCode::End => b"\x1b[F".to_vec(),
-        KeyCode::PageUp => b"\x1b[5~".to_vec(),
-        KeyCode::PageDown => b"\x1b[6~".to_vec(),
-        KeyCode::Delete => b"\x1b[3~".to_vec(),
-        KeyCode::Insert => b"\x1b[2~".to_vec(),
-        KeyCode::F(n) => match n {
-            1 => b"\x1bOP".to_vec(),
-            2 => b"\x1bOQ".to_vec(),
-            3 => b"\x1bOR".to_vec(),
-            4 => b"\x1bOS".to_vec(),
-            5 => b"\x1b[15~".to_vec(),
-            6 => b"\x1b[17~".to_vec(),
-            7 => b"\x1b[18~".to_vec(),
-            8 => b"\x1b[19~".to_vec(),
-            9 => b"\x1b[20~".to_vec(),
-            10 => b"\x1b[21~".to_vec(),
-            11 => b"\x1b[23~".to_vec(),
-            12 => b"\x1b[24~".to_vec(),
-            _ => vec![],
-        },
-        _ => vec![],
+#[cfg(test)]
+mod key_to_bytes_tests {
+    use super::key_to_bytes;
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+    fn bytes(code: KeyCode, mods: KeyModifiers) -> Vec<u8> {
+        key_to_bytes(KeyEvent::new(code, mods))
+    }
+
+    #[test]
+    fn keeps_existing_sequences() {
+        assert_eq!(bytes(KeyCode::Char('a'), KeyModifiers::NONE), b"a");
+        assert_eq!(bytes(KeyCode::Char('c'), KeyModifiers::CONTROL), [0x03]);
+        assert_eq!(bytes(KeyCode::Enter, KeyModifiers::NONE), b"\r");
+        assert_eq!(bytes(KeyCode::Up, KeyModifiers::NONE), b"\x1b[A");
+        assert_eq!(bytes(KeyCode::F(1), KeyModifiers::NONE), b"\x1bOP");
+        assert_eq!(bytes(KeyCode::F(5), KeyModifiers::NONE), b"\x1b[15~");
+    }
+
+    #[test]
+    fn encodes_keys_the_hand_rolled_table_dropped() {
+        // Ctrl+Left: word-jump in shells and editors.
+        assert_eq!(bytes(KeyCode::Left, KeyModifiers::CONTROL), b"\x1b[1;5D");
+        // Shift+Tab.
+        assert_eq!(bytes(KeyCode::BackTab, KeyModifiers::SHIFT), b"\x1b[Z");
+        // Ctrl+Space (NUL): set-mark in emacs/readline.
+        assert_eq!(bytes(KeyCode::Char(' '), KeyModifiers::CONTROL), [0x00]);
+        // Alt+non-ASCII: was truncated to a single wrong byte.
+        assert_eq!(
+            bytes(KeyCode::Char('é'), KeyModifiers::ALT),
+            "\x1bé".as_bytes()
+        );
+    }
+
+    #[test]
+    fn ignores_key_release() {
+        let mut key = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+        key.kind = KeyEventKind::Release;
+        assert!(key_to_bytes(key).is_empty());
     }
 }

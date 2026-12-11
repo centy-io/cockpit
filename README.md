@@ -64,6 +64,10 @@ Controls:
 - **Ctrl+N**: Focus next pane
 - **Mouse click**: Focus pane under cursor
 
+## Related projects
+
+- [moadim.io](https://moadim.io/) — loop engineering: build, schedule and run agent loops.
+
 ## License
 
 Licensed under either of:
